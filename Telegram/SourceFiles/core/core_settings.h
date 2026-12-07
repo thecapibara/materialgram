@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include <algorithm>
+
 #include "core/core_settings_proxy.h"
 #include "media/media_common.h"
 #include "dialogs/ui/dialogs_quick_action.h"
@@ -837,6 +839,72 @@ public:
 	[[nodiscard]] rpl::producer<bool> birthDateEnabledChanges() const {
 		return _birthDateEnabled.changes();
 	}
+	void setBypassNoForwards(bool value) {
+		writePref<bool>("bypass_noforwards", value);
+	}
+	[[nodiscard]] bool bypassNoForwards() const {
+		return readPref<bool>("bypass_noforwards", true);
+	}
+	void setGhostMode(bool value) {
+		writePref<bool>("ghost_mode", value);
+	}
+	[[nodiscard]] bool ghostMode() const {
+		return readPref<bool>("ghost_mode", false);
+	}
+	void setPreserveDeleted(bool value) {
+		writePref<bool>("preserve_deleted", value);
+	}
+	[[nodiscard]] bool preserveDeleted() const {
+		return readPref<bool>("preserve_deleted", true);
+	}
+	void setStripImageMetadata(bool value) {
+		writePref<bool>("privacy_strip_metadata", value);
+	}
+	[[nodiscard]] bool stripImageMetadata() const {
+		return readPref<bool>("privacy_strip_metadata", true);
+	}
+	void setBlurMediaUntilHover(bool value) {
+		writePref<bool>("privacy_blur_media", value);
+	}
+	[[nodiscard]] bool blurMediaUntilHover() const {
+		return readPref<bool>("privacy_blur_media", false);
+	}
+	void setBlurChatMedia(bool value) {
+		writePref<bool>("privacy_blur_chat_media", value);
+	}
+	[[nodiscard]] bool blurChatMedia() const {
+		return readPref<bool>("privacy_blur_chat_media", false);
+	}
+	void setDisableLinkPreviews(bool value) {
+		writePref<bool>("privacy_disable_link_previews", value);
+	}
+	[[nodiscard]] bool disableLinkPreviews() const {
+		return readPref<bool>("privacy_disable_link_previews", false);
+	}
+	void setConfirmRiskySends(bool value) {
+		writePref<bool>("privacy_confirm_sends", value);
+	}
+	[[nodiscard]] bool confirmRiskySends() const {
+		return readPref<bool>("privacy_confirm_sends", false);
+	}
+	void setGeminiSummaryLimit(int value) {
+		writePref<int>("gemini_summary_limit", value);
+	}
+	[[nodiscard]] int geminiSummaryLimit() const {
+		return std::clamp(readPref<int>("gemini_summary_limit", 50), 10, 200);
+	}
+	void setGeminiQuickReplies(bool value) {
+		writePref<bool>("gemini_quick_replies", value);
+	}
+	[[nodiscard]] bool geminiQuickReplies() const {
+		return readPref<bool>("gemini_quick_replies", true);
+	}
+	void setGeminiQuickRepliesCount(int value) {
+		writePref<int>("gemini_quick_replies_count", value);
+	}
+	[[nodiscard]] int geminiQuickRepliesCount() const {
+		return std::clamp(readPref<int>("gemini_quick_replies_count", 3), 2, 3);
+	}
 	void setDatacenterEnabled(bool value) {
 		_datacenterEnabled = value;
 	}
@@ -1077,7 +1145,7 @@ public:
 	template <typename Type, typename Other = Type>
 	[[nodiscard]] Type readPref(
 			std::string_view key,
-			Other &&fallback = Type()) {
+			Other &&fallback = Type()) const {
 		return readPrefImpl<Type>(key).value_or(
 			std::forward<Other>(fallback));
 	}
@@ -1091,11 +1159,11 @@ private:
 	void writePrefImpl(std::string_view key, Type value);
 
 	template <typename Type>
-	[[nodiscard]] std::optional<Type> readPrefImpl(std::string_view key);
+	[[nodiscard]] std::optional<Type> readPrefImpl(std::string_view key) const;
 
 	void writePrefGeneric(std::string_view key, const QByteArray &value);
 	[[nodiscard]] std::optional<QByteArray> readPrefGeneric(
-		std::string_view key);
+		std::string_view key) const;
 
 	static constexpr auto kDefaultThirdColumnWidth = 0;
 	static constexpr auto kDefaultDialogsWidthRatio = 5. / 14;

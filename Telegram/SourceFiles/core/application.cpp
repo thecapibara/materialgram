@@ -1850,6 +1850,17 @@ bool Application::minimizeActiveWindow() {
 	return false;
 }
 
+void Application::panicHide() {
+	hideMediaView();
+	if (_domain->local().hasLocalPasscode()) {
+		lockByPasscode();
+	} else {
+		enumerateWindows([](not_null<Window::Controller*> window) {
+			window->minimize();
+		});
+	}
+}
+
 bool Application::toggleActiveWindowFullScreen() {
 	if (_mediaView && _mediaView->isActive()) {
 		_mediaView->toggleFullScreen();
@@ -2056,6 +2067,10 @@ void Application::startShortcuts() {
 				return true;
 			}
 			return false;
+		});
+		request->check(Command::Panic) && request->handle([=] {
+			panicHide();
+			return true;
 		});
 		request->check(Command::Minimize) && request->handle([=] {
 			return minimizeActiveWindow();

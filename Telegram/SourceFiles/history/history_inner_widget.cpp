@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_polls.h"
 #include "chat_helpers/stickers_emoji_pack.h"
 #include "core/application.h"
+#include "core/core_settings.h"
 #include "core/file_utilities.h"
 #include "core/click_handler_types.h"
 #include "core/phone_click_handler.h"
@@ -100,6 +101,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "menu/menu_timecode_action.h"
 #include "menu/menu_sponsored.h"
 #include "core/application.h"
+#include "core/core_settings.h"
 #include "apiwrap.h"
 #include "api/api_attached_stickers.h"
 #include "api/api_suggest_post.h"
@@ -108,6 +110,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/player/media_player_instance.h"
 #include "api/api_who_reacted.h"
 #include "api/api_views.h"
+#include "api/api_gemini_context.h"
 #include "ui/accessible/ui_accessible_item.h"
 #include "lang/lang_keys.h"
 #include "data/components/factchecks.h"
@@ -3358,6 +3361,47 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 		}
 	};
 
+	const auto addGeminiAction = [&](HistoryItem *item, PhotoData *photo, bool overSelection) {
+		if (!item && !photo) {
+			return;
+		}
+		const auto selectedText = getSelectedText().rich.text;
+		const auto textForAi = (overSelection && !selectedText.isEmpty())
+			? selectedText
+			: (item ? item->originalText().text : QString());
+		const auto canSendReply = item ? CanSendReply(item) : false;
+
+		const auto selected = getSelectedItems();
+		auto selectionTextForAi = QString();
+		if (selected.size() > 1) {
+			auto ids = std::vector<FullMsgId>();
+			ids.reserve(selected.size());
+			for (const auto selectedItem : selected) {
+				ids.push_back(selectedItem->fullId());
+			}
+			selectionTextForAi = Api::Gemini::SelectedTranscript(
+				&_controller->session(),
+				ids);
+		}
+
+		HistoryView::AddGeminiActions(HistoryView::GeminiMenuArgs{
+			.menu = _menu.get(),
+			.controller = _controller,
+			.item = item,
+			.photo = photo,
+			.textForAi = textForAi,
+			.selectedCount = int(selected.size()),
+			.selectionText = selectionTextForAi,
+			.canSendReply = canSendReply,
+			.replyToMessage = [=](FullMsgId id) {
+				_widget->replyToMessage({ .messageId = id });
+			},
+			.insertText = [=](QString text) {
+				_widget->insertTextAtCursor(text);
+			},
+		});
+	};
+
 	const auto addUnpinSelectedAction = [&] {
 		auto ids = Window::MessagesToUnpin(session, getSelectedItems());
 		if (ids.empty()) {
@@ -3398,6 +3442,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 	if (lnkPhoto || lnkDocument) {
 		const auto item = _dragStateItem;
 		const auto itemId = item ? item->fullId() : FullMsgId();
+		addGeminiAction(item, lnkPhoto, isUponSelected > 0);
 		addReplyAction(item);
 
 		if (isUponSelected > 0) {
@@ -3563,6 +3608,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 				sponsored->fullId());
 		}
 		if (isUponSelected > 0) {
+			addGeminiAction(item, nullptr, true);
 			addReplyAction(item);
 				const auto selectedText = getSelectedText();
 			if (!hasCopyRestrictionForSelected() && !selectedText.empty()) {
@@ -3600,6 +3646,9 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			}();
 			addItemActions(item, editItem);
 		} else {
+			const auto itemMedia = partItemOrLeader ? partItemOrLeader->media() : (item ? item->media() : nullptr);
+			const auto photo = itemMedia ? itemMedia->photo() : nullptr;
+			addGeminiAction(partItemOrLeader, photo, false);
 			addReplyAction(partItemOrLeader);
 			addTodoListAction(partItemOrLeader);
 			addItemActions(item, albumPartItem);
@@ -3929,6 +3978,9 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 }
 
 bool HistoryInner::hasCopyRestriction(HistoryItem *item) const {
+	if (Core::App().settings().bypassNoForwards()) {
+		return false;
+	}
 	return !_peer->allowsForwarding() || (item && item->forbidsForward());
 }
 

@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_chat_section.h"
 
+#include "api/api_gemini.h"
+
 #include "history/admin_log/history_admin_log_section.h"
 #include "history/view/controls/history_view_top_controls.h"
 #include "history/view/controls/history_view_bottom_controls.h"
@@ -2119,6 +2121,11 @@ void ChatWidget::sendingFilesConfirmed(
 	if (showSendingFilesError(*bundle)) {
 		return;
 	}
+	if (!_sendConfirmation.check(_history, crl::guard(this, [=] {
+		sendingFilesConfirmed(bundle, options);
+	}))) {
+		return;
+	}
 	const auto ephemeralReply = session().ephemeralMessages()
 		.isEphemeralBotReply(replyTo().messageId);
 	if (bundle->totalCount > 1 && ephemeralReply) {
@@ -2338,6 +2345,11 @@ void ChatWidget::send() {
 }
 
 void ChatWidget::sendVoice(const ComposeControls::VoiceToSend &data) {
+	if (!_sendConfirmation.check(_history, crl::guard(this, [=] {
+		sendVoice(data);
+	}))) {
+		return;
+	}
 	const auto withPaymentApproved = [=](int approved) {
 		auto copy = data;
 		copy.options.starsApproved = approved;
@@ -2365,6 +2377,11 @@ void ChatWidget::sendVoice(const ComposeControls::VoiceToSend &data) {
 }
 
 void ChatWidget::send(Api::SendOptions options) {
+	if (!_sendConfirmation.check(_history, crl::guard(this, [=] {
+		send(options);
+	}))) {
+		return;
+	}
 	if (const auto page = _composeControls->shownRichMessage()) {
 		sendRichDraft(page, options);
 		return;
@@ -3289,6 +3306,10 @@ SendMenu::Details ChatWidget::sendMenuDetails() const {
 		: HistoryView::CanScheduleUntilOnline(_peer)
 		? Type::ScheduledToUser
 		: Type::Scheduled;
+	const auto aiComposeAllowed =
+		!_composeControls->getTextWithAppliedMarkdown().text.isEmpty()
+		&& (!session().data().aiComposeTones().list().empty()
+			|| Api::Gemini::Enabled());
 	return SendMenu::Details{
 		.type = type,
 		.barePeerId = (_sublist
@@ -3296,6 +3317,7 @@ SendMenu::Details ChatWidget::sendMenuDetails() const {
 			: _history)->peer->id.value,
 		.bareTopicRootId = _topic ? _topic->rootId().bare : 0,
 		.effectAllowed = _peer->isUser(),
+		.aiComposeAllowed = aiComposeAllowed,
 	};
 }
 

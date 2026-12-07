@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_text_entities.h"
 #include "base/random.h"
 #include "core/application.h"
+#include "core/core_settings.h"
 #include "ui/boxes/confirm_box.h"
 #include "data/business/data_shortcut_messages.h"
 #include "data/components/scheduled_messages.h"
@@ -64,6 +65,8 @@ constexpr auto ErrorWithoutId
 		bool withRichMessage)
 -> MTPmessages_EditMessage::Flags {
 	const auto emptyFlag = MTPmessages_EditMessage::Flag(0);
+	const auto ignoreWebPage = webpage.removed
+		|| Core::App().settings().disableLinkPreviews();
 	return emptyFlag
 		| (withMessage
 			? MTPmessages_EditMessage::Flag::f_message
@@ -71,10 +74,10 @@ constexpr auto ErrorWithoutId
 		| (withMedia
 			? MTPmessages_EditMessage::Flag::f_media
 			: emptyFlag)
-		| (webpage.removed
+		| (ignoreWebPage
 			? MTPmessages_EditMessage::Flag::f_no_webpage
 			: emptyFlag)
-		| (((!webpage.removed && !webpage.url.isEmpty() && webpage.invert)
+		| (((!ignoreWebPage && !webpage.url.isEmpty() && webpage.invert)
 			|| options.invertCaption)
 			? MTPmessages_EditMessage::Flag::f_invert_media
 			: emptyFlag)

@@ -11,9 +11,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "export/export_settings.h"
 #include "export/data/export_data_types.h"
 #include "export/output/export_output_abstract.h"
+#include "export/output/export_output_encrypted.h"
 #include "export/output/export_output_result.h"
 #include "export/output/export_output_stats.h"
 #include "mtproto/mtp_instance.h"
+
+#include <QtCore/QDir>
+#include <QtCore/QRandomGenerator>
 
 namespace Export {
 namespace {
@@ -70,6 +74,7 @@ private:
 	void ioError(const QString &path);
 	bool ioCatchError(Output::Result result);
 	void setFinishedState();
+	[[nodiscard]] Output::Result finishEncryption();
 
 	//void requestPasswordState();
 	//void passwordStateDone(const MTPaccount_Password &password);
@@ -147,6 +152,11 @@ private:
 	std::unique_ptr<Output::AbstractWriter> _writer;
 	std::vector<Step> _steps;
 	int _stepIndex = -1;
+
+	QString _encryptPassphrase;
+	QString _encryptTempPath;
+	QString _finalBackupPath;
+	QString _finishedPath;
 
 	int32 _topicRootId = 0;
 	uint64 _topicPeerId = 0;
@@ -303,7 +313,22 @@ void ControllerObject::startExport(
 	_settings.singleTopicRootId = _topicRootId;
 	_settings.singleTopicPeerId = _topicPeerId;
 
-	_settings.path = Output::NormalizePath(_settings);
+	const auto intended = Output::NormalizePath(_settings);
+	if (!settings.passphrase.isEmpty()) {
+		_encryptPassphrase = settings.passphrase;
+		auto filePath = intended;
+		if (filePath.endsWith('/')) {
+			filePath.chop(1);
+		}
+		_finalBackupPath = filePath + u".mgbackup"_q;
+		_encryptTempPath = QDir::temp().filePath(
+			u"materialgram-export-%1"_q.arg(
+				QString::number(
+					QRandomGenerator::global()->generate64())));
+		_settings.path = _encryptTempPath + '/';
+	} else {
+		_settings.path = intended;
+	}
 	_writer = Output::CreateWriter(_settings.format);
 	fillExportSteps();
 	exportNext();
@@ -398,12 +423,18 @@ void ControllerObject::fillSubstepsInSteps(const ApiWrap::StartInfo &info) {
 
 void ControllerObject::cancelExportFast() {
 	_api.cancelExportFast();
+	if (!_encryptTempPath.isEmpty()) {
+		QDir(_encryptTempPath).removeRecursively();
+	}
 	setState(CancelledState());
 }
 
 void ControllerObject::exportNext() {
 	if (++_stepIndex >= _steps.size()) {
 		if (ioCatchError(_writer->finish())) {
+			return;
+		}
+		if (ioCatchError(finishEncryption())) {
 			return;
 		}
 		_api.finishExport([=] {
@@ -801,6 +832,9 @@ void ControllerObject::exportTopic() {
 			if (ioCatchError(_writer->finish())) {
 				return;
 			}
+			if (ioCatchError(finishEncryption())) {
+				return;
+			}
 			_api.finishExport([=] {
 				setFinishedState();
 			});
@@ -828,9 +862,26 @@ ProcessingState ControllerObject::stateTopic(
 
 void ControllerObject::setFinishedState() {
 	setState(FinishedState{
-		_writer->mainFilePath(),
+		_finishedPath.isEmpty() ? _writer->mainFilePath() : _finishedPath,
 		_stats.filesCount(),
 		_stats.bytesCount() });
+}
+
+Output::Result ControllerObject::finishEncryption() {
+	if (_encryptPassphrase.isEmpty()) {
+		return Output::Result::Success();
+	}
+	auto result = Output::CreateEncryptedBackup(
+		_settings.path,
+		_finalBackupPath,
+		_encryptPassphrase);
+	if (result.isSuccess()) {
+		_finishedPath = _finalBackupPath;
+		if (!_encryptTempPath.isEmpty()) {
+			QDir(_encryptTempPath).removeRecursively();
+		}
+	}
+	return result;
 }
 
 Controller::Controller(

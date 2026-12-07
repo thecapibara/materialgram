@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "settings/settings_common_session.h"
 
+#include "api/api_gemini.h"
 #include "api/api_global_privacy.h"
 #include "apiwrap.h"
 #include "base/call_delayed.h"
@@ -19,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/auto_download_box.h"
 #include "boxes/connection_box.h"
 #include "boxes/download_path_box.h"
+#include "boxes/gemini_settings_box.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/file_utilities.h"
@@ -52,6 +54,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/single_choice_box.h"
 #include "ui/gl/gl_detection.h"
 #include "ui/layers/generic_box.h"
+#include "ui/new_badges.h"
 #include "ui/painter.h"
 #include "ui/platform/ui_platform_window.h"
 #include "ui/power_saving.h"
@@ -1325,6 +1328,7 @@ void BuildScreenReaderSection(SectionBuilder &builder) {
 
 void BuildMaterialgramSection(SectionBuilder &builder) {
 	const auto settings = &Core::App().settings();
+	const auto controller = builder.controller();
 
 	builder.addDivider();
 	builder.addSkip();
@@ -1333,6 +1337,157 @@ void BuildMaterialgramSection(SectionBuilder &builder) {
 		.title = rpl::single(u"materialgram"_q),
 		.keywords = { u"materialgram"_q },
 	});
+
+	if (controller) {
+		const auto gemini = builder.addButton({
+			.id = u"advanced/materialgram_gemini"_q,
+			.title = rpl::single(u"Gemini AI"_q),
+			.st = &st::settingsButtonNoIcon,
+			.label = (
+				rpl::single(rpl::empty) | rpl::then(Api::Gemini::Updated())
+			) | rpl::map([=] {
+				return Api::Gemini::Enabled()
+					? u"Enabled"_q
+					: (Api::Gemini::IsConfigured() ? u"Disabled"_q : u"Set up"_q);
+			}),
+			.onClick = [=] {
+				controller->show(Box(Ui::GeminiSettingsBox));
+			},
+			.keywords = { u"gemini"_q, u"ai"_q, u"google"_q, u"beta"_q },
+		});
+		if (gemini) {
+			Ui::NewBadge::AddAfterButtonText(
+				gemini,
+				rpl::single(u"Gemini AI"_q),
+				st::settingsButtonNoIcon,
+				rpl::single(u"Beta"_q));
+		}
+	}
+
+	const auto bypassNoForwards = builder.addButton({
+		.id = u"advanced/materialgram_bypass_noforwards"_q,
+		.title = rpl::single(u"Allow saving restricted media & copying text"_q),
+		.st = &st::settingsButtonNoIcon,
+		.toggled = rpl::single(settings->bypassNoForwards()),
+		.keywords = { u"bypass"_q, u"save"_q, u"forward"_q, u"restricted"_q },
+	});
+	if (bypassNoForwards) {
+		bypassNoForwards->toggledValue(
+		) | rpl::filter([=](bool enabled) {
+			return (enabled != settings->bypassNoForwards());
+		}) | rpl::on_next([=](bool enabled) {
+			settings->setBypassNoForwards(enabled);
+			Core::App().saveSettingsDelayed();
+		}, bypassNoForwards->lifetime());
+	}
+
+	const auto ghostMode = builder.addButton({
+		.id = u"advanced/materialgram_ghost_mode"_q,
+		.title = rpl::single(u"Ghost Mode (Stealth reading and hide typing)"_q),
+		.st = &st::settingsButtonNoIcon,
+		.toggled = rpl::single(settings->ghostMode()),
+		.keywords = { u"ghost"_q, u"stealth"_q, u"read"_q, u"typing"_q },
+	});
+	if (ghostMode) {
+		ghostMode->toggledValue(
+		) | rpl::filter([=](bool enabled) {
+			return (enabled != settings->ghostMode());
+		}) | rpl::on_next([=](bool enabled) {
+			settings->setGhostMode(enabled);
+			Core::App().saveSettingsDelayed();
+		}, ghostMode->lifetime());
+	}
+
+	const auto preserveDeleted = builder.addButton({
+		.id = u"advanced/materialgram_preserve_deleted"_q,
+		.title = rpl::single(u"Keep deleted messages and track edit history"_q),
+		.st = &st::settingsButtonNoIcon,
+		.toggled = rpl::single(settings->preserveDeleted()),
+		.keywords = { u"delete"_q, u"edit"_q, u"history"_q, u"ghost"_q },
+	});
+	if (preserveDeleted) {
+		preserveDeleted->toggledValue(
+		) | rpl::filter([=](bool enabled) {
+			return (enabled != settings->preserveDeleted());
+		}) | rpl::on_next([=](bool enabled) {
+			settings->setPreserveDeleted(enabled);
+			Core::App().saveSettingsDelayed();
+		}, preserveDeleted->lifetime());
+	}
+
+	const auto addPrivacyToggle = [&](
+			const QString &id,
+			rpl::producer<QString> title,
+			bool current,
+			Fn<void(bool)> setter,
+			const QStringList &keywords) {
+		const auto button = builder.addButton({
+			.id = id,
+			.title = std::move(title),
+			.st = &st::settingsButtonNoIcon,
+			.toggled = rpl::single(current),
+			.keywords = keywords,
+		});
+		if (button) {
+			button->toggledValue(
+			) | rpl::filter([=](bool enabled) {
+				return (enabled != current);
+			}) | rpl::on_next([=](bool enabled) {
+				setter(enabled);
+				Core::App().saveSettingsDelayed();
+			}, button->lifetime());
+		}
+	};
+
+	builder.addDivider();
+	builder.addSkip();
+	builder.addSubsectionTitle({
+		.id = u"advanced/materialgram_privacy"_q,
+		.title = rpl::single(u"Privacy"_q),
+		.keywords = { u"privacy"_q, u"security"_q },
+	});
+
+	addPrivacyToggle(
+		u"advanced/materialgram_strip_metadata"_q,
+		rpl::single(u"Strip EXIF/metadata from photos and image files"_q),
+		settings->stripImageMetadata(),
+		[=](bool enabled) { settings->setStripImageMetadata(enabled); },
+		{ u"exif"_q, u"metadata"_q, u"gps"_q, u"privacy"_q });
+
+	addPrivacyToggle(
+		u"advanced/materialgram_blur_media"_q,
+		rpl::single(u"Blur media until hover (media viewer)"_q),
+		settings->blurMediaUntilHover(),
+		[=](bool enabled) { settings->setBlurMediaUntilHover(enabled); },
+		{ u"blur"_q, u"privacy"_q, u"media"_q, u"viewer"_q });
+
+	addPrivacyToggle(
+		u"advanced/materialgram_blur_chat_media"_q,
+		rpl::single(u"Blur photos and videos in chats"_q),
+		settings->blurChatMedia(),
+		[=](bool enabled) { settings->setBlurChatMedia(enabled); },
+		{ u"blur"_q, u"privacy"_q, u"chat"_q, u"thumbnail"_q });
+
+	addPrivacyToggle(
+		u"advanced/materialgram_disable_link_previews"_q,
+		rpl::single(u"Disable link previews"_q),
+		settings->disableLinkPreviews(),
+		[=](bool enabled) { settings->setDisableLinkPreviews(enabled); },
+		{ u"link"_q, u"preview"_q, u"privacy"_q, u"webpage"_q });
+
+	addPrivacyToggle(
+		u"advanced/materialgram_confirm_sends"_q,
+		rpl::single(u"Confirm sending to non-contacts and new chats"_q),
+		settings->confirmRiskySends(),
+		[=](bool enabled) { settings->setConfirmRiskySends(enabled); },
+		{ u"confirm"_q, u"send"_q, u"privacy"_q, u"contact"_q });
+
+	addPrivacyToggle(
+		u"advanced/materialgram_quick_replies"_q,
+		rpl::single(u"Show AI smart reply suggestions"_q),
+		settings->geminiQuickReplies(),
+		[=](bool enabled) { settings->setGeminiQuickReplies(enabled); },
+		{ u"gemini"_q, u"ai"_q, u"reply"_q, u"suggest"_q });
 
 	const auto registration = builder.addButton({
 		.id = u"advanced/materialgram_registration"_q,

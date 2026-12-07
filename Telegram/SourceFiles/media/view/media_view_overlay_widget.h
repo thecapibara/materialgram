@@ -585,6 +585,8 @@ private:
 	void validatePhotoImage(Image *image, bool blurred);
 	void validatePhotoCurrentImage();
 	void tryStartTextRecognition();
+	[[nodiscard]] bool privacyBlurActive() const;
+	void revealPrivacyBlur();
 
 	[[nodiscard]] bool hasCopyMediaRestriction(
 		bool skipPremiumCheck = false) const;
@@ -724,6 +726,7 @@ private:
 	QImage _staticContent;
 	bool _staticContentTransparent = false;
 	bool _blurred = true;
+	bool _privacyRevealed = false;
 	bool _reShow = false;
 
 	ContentGeometry _oldGeometry;

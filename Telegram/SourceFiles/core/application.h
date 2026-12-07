@@ -196,6 +196,7 @@ public:
 	bool closeOtherWindows();
 	bool minimizeActiveWindow();
 	bool toggleActiveWindowFullScreen();
+	void panicHide();
 	[[nodiscard]] QWidget *getFileDialogParent();
 	void notifyFileDialogShown(bool shown);
 	void checkSystemDarkMode();

@@ -150,6 +150,12 @@ PRIVATE
     api/api_confirm_phone.h
     api/api_compose_with_ai.cpp
     api/api_compose_with_ai.h
+    api/api_gemini.cpp
+    api/api_gemini.h
+    api/api_gemini_context.cpp
+    api/api_gemini_context.h
+    api/api_url_text.cpp
+    api/api_url_text.h
     api/api_credits.cpp
     api/api_credits.h
     api/api_credits_history_entry.cpp
@@ -338,6 +344,10 @@ PRIVATE
     boxes/edit_privacy_box.h
     boxes/edit_todo_list_box.cpp
     boxes/edit_todo_list_box.h
+    boxes/gemini_result_box.cpp
+    boxes/gemini_result_box.h
+    boxes/gemini_settings_box.cpp
+    boxes/gemini_settings_box.h
     boxes/gift_credits_box.cpp
     boxes/gift_credits_box.h
     boxes/gift_premium_box.cpp
@@ -597,6 +607,8 @@ PRIVATE
     core/file_utilities.h
     core/launcher.cpp
     core/launcher.h
+    core/privacy_confirm.cpp
+    core/privacy_confirm.h
     core/local_url_handlers.cpp
     core/local_url_handlers.h
     core/phone_click_handler.cpp
@@ -1976,6 +1988,8 @@ PRIVATE
     storage/file_download_web.h
     storage/file_upload.cpp
     storage/file_upload.h
+    storage/image_metadata.cpp
+    storage/image_metadata.h
     storage/localimageloader.cpp
     storage/localimageloader.h
     storage/localstorage.cpp

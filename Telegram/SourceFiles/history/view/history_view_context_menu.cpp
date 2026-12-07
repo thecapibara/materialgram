@@ -7,6 +7,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_context_menu.h"
 
+#include "api/api_gemini.h"
+#include "api/api_gemini_context.h"
+#include "api/api_url_text.h"
+#include "boxes/gemini_result_box.h"
+#include "boxes/gemini_settings_box.h"
+#include "data/data_photo_media.h"
+#include "ui/vertical_list.h"
+
+#include <QtCore/QBuffer>
+
 #include "api/api_attached_stickers.h"
 #include "api/api_editing.h"
 #include "api/api_global_privacy.h"
@@ -82,6 +92,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_photo.h"
 #include "data/data_photo_media.h"
 #include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_file_origin.h"
 #include "data/data_media_types.h"
 #include "data/data_poll.h"
 #include "data/data_forum_topic.h"
@@ -106,6 +118,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/statistics/info_statistics_widget.h"
 #include "lang/lang_keys.h"
 #include "core/application.h"
+#include "core/core_settings.h"
+#include "ui/boxes/choose_language_box.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
@@ -1651,6 +1665,512 @@ void EditTagBox(
 
 } // namespace
 
+bool AddGeminiActions(GeminiMenuArgs &&args) {
+	if (!Api::Gemini::Enabled()) {
+		return false;
+	}
+
+	const auto item = args.item;
+	const auto photo = args.photo;
+	const auto textForAi = args.textForAi;
+	const auto selectionCount = args.selectedCount;
+	const auto selectionText = args.selectionText;
+	const auto canSendReply = args.canSendReply;
+	const auto insertText = args.insertText;
+	const auto menu = args.menu;
+	const auto controller = args.controller;
+
+	const auto media = item ? item->media() : nullptr;
+	const auto document = media ? media->document() : nullptr;
+	const auto isAudioOrVoice = document
+		&& (document->isVoiceMessage() || document->isAudioFile() || document->isVideoMessage());
+	const auto isImageDocument = document
+		&& document->isImage()
+		&& !document->sticker()
+		&& !document->isAnimation();
+
+	const auto hasText = !textForAi.trimmed().isEmpty();
+	if (!hasText && !photo && !isAudioOrVoice && !isImageDocument) {
+		return false;
+	}
+
+	const auto ensureConfigured = [=] {
+		if (!Api::Gemini::IsConfigured()) {
+			controller->showToast(u"Please configure your Gemini API Key first."_q);
+			controller->show(Box(Ui::GeminiSettingsBox));
+			return false;
+		}
+		return true;
+	};
+
+	auto submenu = std::make_unique<Ui::PopupMenu>(menu.get(), menu->st());
+
+	if (canSendReply && !textForAi.trimmed().isEmpty() && args.replyToMessage) {
+		const auto itemId = item ? item->fullId() : FullMsgId();
+		const auto replyCallback = args.replyToMessage;
+		const auto insertCallback = args.insertText;
+		submenu->addAction(u"Reply"_q, [=] {
+			if (!ensureConfigured()) {
+				return;
+			}
+			if (itemId) {
+				replyCallback(itemId);
+			}
+			controller->showToast(u"Generating reply with Gemini AI..."_q);
+
+			Api::Gemini::RequestOptions opt;
+			opt.prompt = textForAi;
+			opt.useCustomSystemPrompt = true;
+			opt.systemInstruction = Api::Gemini::SystemPrompt().isEmpty()
+				? u"You are a helpful assistant. Reply to the message directly, concisely, and naturally in the same language."_q
+				: Api::Gemini::SystemPrompt();
+
+			Api::Gemini::GenerateContent(std::move(opt), crl::guard(controller, [=](Api::Gemini::Response res) {
+				if (res.success) {
+					if (insertCallback) {
+						insertCallback(res.text);
+					}
+					controller->showToast(u"Reply generated with Gemini AI."_q);
+				} else {
+					controller->showToast(u"Gemini Error: %1"_q.arg(res.error));
+				}
+			}));
+		}, &st::menuIconReply);
+	}
+
+	if (selectionCount > 1 && !selectionText.trimmed().isEmpty()) {
+		submenu->addAction(u"Summarize %1 Messages"_q.arg(selectionCount), [=] {
+			if (!ensureConfigured()) {
+				return;
+			}
+			controller->show(Box(
+				Ui::GeminiResultBox,
+				Ui::GeminiResultBoxArgs{
+					.type = Ui::GeminiActionType::Summarize,
+					.title = u"Gemini AI: %1 Messages"_q.arg(selectionCount),
+					.inputText = selectionText,
+					.maxOutputTokens = 8192,
+				}));
+		}, &st::menuIconTranslate);
+	}
+
+	if (item) {
+		const auto history = item->history();
+		if (history->unreadCount() > 0) {
+			submenu->addAction(u"Summarize Unread"_q, [=] {
+				if (!ensureConfigured()) {
+					return;
+				}
+				const auto transcript = Api::Gemini::RecentTranscript(
+					history,
+					Core::App().settings().geminiSummaryLimit(),
+					true);
+				if (transcript.isEmpty()) {
+					controller->showToast(
+						u"No unread messages to summarize."_q);
+					return;
+				}
+				controller->show(Box(
+					Ui::GeminiResultBox,
+					Ui::GeminiResultBoxArgs{
+						.type = Ui::GeminiActionType::Summarize,
+						.title = u"Gemini AI: Unread Summary"_q,
+						.inputText = transcript,
+						.maxOutputTokens = 8192,
+					}));
+			}, &st::menuIconTranslate);
+		}
+	}
+
+	const auto linkUrl = Api::Gemini::ExtractFirstUrl(textForAi);
+	if (!linkUrl.isEmpty()) {
+		submenu->addAction(u"TL;DR Link"_q, [=] {
+			if (!ensureConfigured()) {
+				return;
+			}
+			controller->showToast(u"Fetching the link..."_q);
+			Api::UrlText::Fetch(linkUrl, crl::guard(
+				controller,
+				[=](Api::UrlText::Result result) {
+					if (!result.error.isEmpty()) {
+						controller->showToast(
+							u"TL;DR failed: %1"_q.arg(result.error));
+						return;
+					}
+					controller->show(Box(
+						Ui::GeminiResultBox,
+						Ui::GeminiResultBoxArgs{
+							.type = Ui::GeminiActionType::Tldr,
+							.title = u"Gemini AI: Link TL;DR"_q,
+							.inputText = result.text,
+							.sourceTitle = result.title,
+							.maxOutputTokens = 1024,
+						}));
+				}));
+		}, &st::menuIconTranslate);
+	}
+
+	if (canSendReply && item) {
+		submenu->addAction(u"Smart Replies"_q, [=] {
+			if (!ensureConfigured()) {
+				return;
+			}
+			const auto history = item->history();
+			const auto context = Api::Gemini::RecentTranscript(
+				history,
+				6,
+				false);
+			if (context.isEmpty()) {
+				controller->showToast(
+					u"Not enough messages to suggest replies."_q);
+				return;
+			}
+			controller->showToast(u"Generating smart replies..."_q);
+			const auto count = Core::App().settings().geminiQuickRepliesCount();
+			Api::Gemini::RequestOptions opt;
+			opt.systemInstruction = Api::Gemini::QuickRepliesPrompt(
+				context,
+				count);
+			opt.prompt = u"Suggest replies."_q;
+			opt.maxOutputTokens = 256;
+			Api::Gemini::GenerateContent(
+				std::move(opt),
+				crl::guard(controller, [=](Api::Gemini::Response res) {
+					if (!res.success) {
+						controller->showToast(
+							u"Gemini Error: %1"_q.arg(res.error));
+						return;
+					}
+					const auto replies = Api::Gemini::ParseQuickReplies(
+						res.text);
+					if (replies.empty()) {
+						controller->showToast(
+							u"No reply suggestions were generated."_q);
+						return;
+					}
+					controller->show(Box(
+						[=](not_null<Ui::GenericBox*> box) {
+							box->setTitle(rpl::single(
+								u"Gemini AI: Smart Replies"_q));
+							box->addSkip(8);
+							for (const auto &reply : replies) {
+								box->addButton(rpl::single(reply), [=] {
+									if (insertText) {
+										insertText(reply);
+									}
+									box->closeBox();
+								});
+							}
+							box->addButton(tr::lng_cancel(), [=] {
+								box->closeBox();
+							});
+						}));
+				}));
+		}, &st::menuIconTranslate);
+	}
+
+	if (!textForAi.trimmed().isEmpty()) {
+		const auto currentTargetLang = Api::Gemini::TargetLanguage();
+		submenu->addAction(u"Translate (%1)"_q.arg(currentTargetLang.toUpper()), [=] {
+			if (!ensureConfigured()) {
+				return;
+			}
+			controller->show(Box(
+				Ui::GeminiResultBox,
+				Ui::GeminiResultBoxArgs{
+					.type = Ui::GeminiActionType::Translate,
+					.inputText = textForAi,
+					.targetLanguage = currentTargetLang,
+				}));
+		}, &st::menuIconTranslate);
+
+		auto translateSubmenu = std::make_unique<Ui::PopupMenu>(submenu.get(), submenu->st());
+		const auto languages = std::vector<std::pair<QString, QString>>{
+			{ u"uk"_q, u"Ukrainian (Українська)"_q },
+			{ u"en"_q, u"English"_q },
+			{ u"de"_q, u"German (Deutsch)"_q },
+			{ u"pl"_q, u"Polish (Polski)"_q },
+			{ u"es"_q, u"Spanish (Español)"_q },
+			{ u"fr"_q, u"French (Français)"_q },
+			{ u"it"_q, u"Italian (Italiano)"_q },
+		};
+		for (const auto &[code, name] : languages) {
+			translateSubmenu->addAction(name, [=] {
+				if (!ensureConfigured()) {
+					return;
+				}
+				Api::Gemini::SetTargetLanguage(code);
+				controller->show(Box(
+					Ui::GeminiResultBox,
+					Ui::GeminiResultBoxArgs{
+						.type = Ui::GeminiActionType::Translate,
+						.inputText = textForAi,
+						.targetLanguage = code,
+					}));
+			});
+		}
+		translateSubmenu->addSeparator();
+		translateSubmenu->addAction(u"Choose Language..."_q, [=] {
+			if (!ensureConfigured()) {
+				return;
+			}
+			const auto currentLangId = LanguageId{ QLocale(currentTargetLang).language() };
+			controller->show(Box(
+				Ui::ChooseLanguageBox,
+				tr::lng_languages(),
+				[=](std::vector<LanguageId> ids) {
+					if (!ids.empty()) {
+						const auto code = ids.front().twoLetterCode();
+						Api::Gemini::SetTargetLanguage(code);
+						controller->show(Box(
+							Ui::GeminiResultBox,
+							Ui::GeminiResultBoxArgs{
+								.type = Ui::GeminiActionType::Translate,
+								.inputText = textForAi,
+								.targetLanguage = code,
+							}));
+					}
+				},
+				std::vector<LanguageId>{ currentLangId },
+				false,
+				nullptr));
+		});
+
+		submenu->addAction(u"Translate into..."_q, std::move(translateSubmenu), &st::menuIconTranslate);
+
+		submenu->addAction(u"Summarize"_q, [=] {
+			if (!ensureConfigured()) {
+				return;
+			}
+			controller->show(Box(
+				Ui::GeminiResultBox,
+				Ui::GeminiResultBoxArgs{
+					.type = Ui::GeminiActionType::Summarize,
+					.inputText = textForAi,
+				}));
+		}, &st::menuIconTranslate);
+
+		submenu->addAction(u"Improve Text"_q, [=] {
+			if (!ensureConfigured()) {
+				return;
+			}
+			controller->show(Box(
+				Ui::GeminiResultBox,
+				Ui::GeminiResultBoxArgs{
+					.type = Ui::GeminiActionType::ImproveText,
+					.inputText = textForAi,
+					.applyToDraft = args.insertText,
+				}));
+		}, &st::menuIconEdit);
+	}
+
+	if (photo) {
+		const auto handlePhoto = [=](Ui::GeminiActionType type) {
+			if (!ensureConfigured()) {
+				return;
+			}
+			const auto photoMedia = photo->activeMediaView();
+			if (!photoMedia) {
+				return;
+			}
+			auto bytes = photoMedia->imageBytes(Data::PhotoSize::Large);
+			if (bytes.isEmpty()) {
+				if (const auto img = photoMedia->image(Data::PhotoSize::Large)) {
+					QBuffer buffer(&bytes);
+					buffer.open(QIODevice::WriteOnly);
+					img->original().save(&buffer, "JPEG");
+				}
+			}
+			if (bytes.isEmpty()) {
+				return;
+			}
+			controller->show(Box(
+				Ui::GeminiResultBox,
+				Ui::GeminiResultBoxArgs{
+					.type = type,
+					.imageBytes = bytes,
+					.imageMimeType = u"image/jpeg"_q,
+					.targetLanguage = Api::Gemini::TargetLanguage(),
+				}));
+		};
+
+		submenu->addAction(u"Extract Text (OCR)"_q, [=] {
+			handlePhoto(Ui::GeminiActionType::Ocr);
+		}, &st::menuIconTranslate);
+
+		submenu->addAction(
+			u"Translate Text in Image (%1)"_q.arg(
+				Api::Gemini::TargetLanguage().toUpper()),
+			[=] {
+				handlePhoto(Ui::GeminiActionType::OcrTranslate);
+			},
+			&st::menuIconTranslate);
+
+		submenu->addAction(u"Describe Image"_q, [=] {
+			handlePhoto(Ui::GeminiActionType::DescribeImage);
+		}, &st::menuIconTranslate);
+	}
+
+	if (isImageDocument) {
+		const auto readImageBytes = [=]() -> QByteArray {
+			const auto mediaView = document->activeMediaView();
+			if (mediaView && !mediaView->bytes().isEmpty()) {
+				return mediaView->bytes();
+			}
+			const auto path = document->filepath(true);
+			if (!path.isEmpty()) {
+				QFile f(path);
+				if (f.open(QIODevice::ReadOnly)) {
+					return f.readAll();
+				}
+			}
+			return {};
+		};
+		const auto mime = document->mimeString().isEmpty()
+			? u"image/jpeg"_q
+			: document->mimeString();
+		const auto handleImageDocument = [=](Ui::GeminiActionType type) {
+			if (!ensureConfigured()) {
+				return;
+			}
+			const auto open = [=](QByteArray bytes) {
+				if (bytes.isEmpty()) {
+					return;
+				}
+				controller->show(Box(
+					Ui::GeminiResultBox,
+					Ui::GeminiResultBoxArgs{
+						.type = type,
+						.imageBytes = bytes,
+						.imageMimeType = mime,
+						.targetLanguage = Api::Gemini::TargetLanguage(),
+					}));
+			};
+			const auto bytes = readImageBytes();
+			if (!bytes.isEmpty()) {
+				open(bytes);
+				return;
+			}
+			controller->showToast(u"Downloading image for Gemini AI..."_q);
+			document->save(
+				Data::FileOrigin(item->fullId()),
+				QString(),
+				LoadFromCloudOrLocal,
+				true);
+			document->session().downloaderTaskFinished(
+			) | rpl::filter([=] {
+				return !readImageBytes().isEmpty();
+			}) | rpl::take(1) | rpl::on_next([=] {
+				open(readImageBytes());
+			}, controller->lifetime());
+		};
+
+		submenu->addAction(u"Extract Text (OCR)"_q, [=] {
+			handleImageDocument(Ui::GeminiActionType::Ocr);
+		}, &st::menuIconTranslate);
+
+		submenu->addAction(
+			u"Translate Text in Image (%1)"_q.arg(
+				Api::Gemini::TargetLanguage().toUpper()),
+			[=] {
+				handleImageDocument(Ui::GeminiActionType::OcrTranslate);
+			},
+			&st::menuIconTranslate);
+
+		submenu->addAction(u"Describe Image"_q, [=] {
+			handleImageDocument(Ui::GeminiActionType::DescribeImage);
+		}, &st::menuIconTranslate);
+	}
+
+	if (isAudioOrVoice) {
+		const auto handleAudio = [=](Ui::GeminiActionType type) {
+			if (!ensureConfigured()) {
+				return;
+			}
+			const auto readBytes = [=]() -> QByteArray {
+				const auto mediaView = document->activeMediaView();
+				if (mediaView && !mediaView->bytes().isEmpty()) {
+					return mediaView->bytes();
+				}
+				const auto path = document->filepath(true);
+				if (!path.isEmpty()) {
+					QFile f(path);
+					if (f.open(QIODevice::ReadOnly)) {
+						return f.readAll();
+					}
+				}
+				return {};
+			};
+
+			const auto bytes = readBytes();
+			const auto mime = document->isVoiceMessage()
+				? u"audio/ogg"_q
+				: document->isVideoMessage()
+				? u"video/mp4"_q
+				: (document->mimeString().isEmpty() ? u"audio/ogg"_q : document->mimeString());
+
+			if (!bytes.isEmpty()) {
+				controller->show(Box(
+					Ui::GeminiResultBox,
+					Ui::GeminiResultBoxArgs{
+						.type = type,
+						.imageBytes = bytes,
+						.imageMimeType = mime,
+					}));
+				return;
+			}
+
+			controller->showToast(u"Downloading audio for transcription..."_q);
+			document->save(Data::FileOrigin(item->fullId()), QString(), LoadFromCloudOrLocal, true);
+			document->session().downloaderTaskFinished(
+			) | rpl::filter([=] {
+				return !readBytes().isEmpty();
+			}) | rpl::take(1) | rpl::on_next([=] {
+				const auto downloaded = readBytes();
+				if (!downloaded.isEmpty()) {
+					controller->show(Box(
+						Ui::GeminiResultBox,
+						Ui::GeminiResultBoxArgs{
+							.type = type,
+							.imageBytes = downloaded,
+							.imageMimeType = mime,
+						}));
+				}
+			}, controller->lifetime());
+		};
+
+		submenu->addAction(u"Transcribe Audio"_q, [=] {
+			handleAudio(Ui::GeminiActionType::TranscribeAudio);
+		}, &st::menuIconSoundOn);
+
+		submenu->addAction(u"Voice \u2192 Theses"_q, [=] {
+			if (!ensureConfigured()) {
+				return;
+			}
+			const auto transcript = HistoryView::TransribedText(item);
+			if (!transcript.text.isEmpty()) {
+				controller->show(Box(
+					Ui::GeminiResultBox,
+					Ui::GeminiResultBoxArgs{
+						.type = Ui::GeminiActionType::Theses,
+						.inputText = transcript.text,
+					}));
+				return;
+			}
+			handleAudio(Ui::GeminiActionType::TranscribeTheses);
+		}, &st::menuIconTranslate);
+	}
+
+	submenu->addSeparator();
+
+	submenu->addAction(u"Settings"_q, [=] {
+		controller->show(Box(Ui::GeminiSettingsBox));
+	}, &st::menuIconSettings);
+
+	menu->addAction(u"Gemini AI"_q, std::move(submenu), &st::menuIconTranslate);
+	return true;
+}
+
 std::optional<QString> CurrentVoiceTimecode(FullMsgId itemId) {
 	const auto state = ::Media::Player::instance()->getState(
 		AudioMsgId::Type::Voice);
@@ -1775,6 +2295,55 @@ void FillContextMenuItems(
 	const auto hasWhoReactedItem = item
 		&& Api::WhoReactedExists(item, Api::WhoReactedList::All);
 
+	{
+		const auto media = item ? item->media() : nullptr;
+		const auto photo = lnkPhoto
+			? lnkPhoto
+			: (media ? media->photo() : nullptr);
+		const auto viewMedia = request.view ? request.view->media() : nullptr;
+		const auto mediaHasTextForCopy = viewMedia && viewMedia->hasTextForCopy();
+		const auto text = mediaHasTextForCopy
+			? (HistoryView::TransribedText(item).append('\n').append(item->originalText()))
+			: (item ? item->originalText() : TextWithEntities());
+		const auto selectedText = list->getSelectedText().rich.text;
+		const auto textForAi = (request.overSelection && !selectedText.isEmpty())
+			? selectedText
+			: text.text;
+		const auto topic = item ? item->topic() : nullptr;
+		const auto peer = item ? item->history()->peer.get() : nullptr;
+		const auto canSendReply = topic
+			? Data::CanSendAnything(topic)
+			: Data::CanSendAnything(peer);
+
+		auto selectionTextForAi = QString();
+		if (request.selectedItems.size() > 1) {
+			auto ids = std::vector<FullMsgId>();
+			ids.reserve(request.selectedItems.size());
+			for (const auto &selected : request.selectedItems) {
+				ids.push_back(selected.msgId);
+			}
+			selectionTextForAi = Api::Gemini::SelectedTranscript(
+				&list->controller()->session(),
+				ids);
+		}
+
+		AddGeminiActions(GeminiMenuArgs{
+			.menu = result,
+			.controller = list->controller(),
+			.item = item,
+			.photo = photo,
+			.textForAi = textForAi,
+			.selectedCount = int(request.selectedItems.size()),
+			.selectionText = selectionTextForAi,
+			.canSendReply = canSendReply,
+			.replyToMessage = [=](FullMsgId id) {
+				list->replyToMessageRequestNotify({ .messageId = id }, false);
+			},
+			.insertText = [=](QString t) {
+				list->insertTextAtCursor(t);
+			},
+		});
+	}
 	AddReplyToMessageAction(result, request, list);
 	if (item) {
 		const auto media = item->media();
@@ -1945,6 +2514,36 @@ void FillContextMenuItems(
 				result,
 				item,
 				list->controller());
+		}
+	}
+	if (item) {
+		const auto owner = &item->history()->owner();
+		if (const auto edits = owner->editHistory(item->fullId())) {
+			const auto count = edits->size();
+			result->addAction(u"View Edit History (%1)"_q.arg(count), [=] {
+				list->controller()->show(Box([=](not_null<Ui::GenericBox*> box) {
+					box->setWidth(st::boxWideWidth);
+					box->setTitle(rpl::single(u"Message Edit History"_q));
+					box->addButton(tr::lng_box_ok(), [=] { box->closeBox(); });
+					auto version = 1;
+					for (const auto &historyText : *edits) {
+						box->addRow(
+							object_ptr<Ui::FlatLabel>(
+								box,
+								u"Version %1:"_q.arg(version++),
+								st::boxTitle),
+							st::boxRowPadding);
+						const auto label = box->addRow(
+							object_ptr<Ui::FlatLabel>(
+								box,
+								historyText.text,
+								st::boxLabel),
+							st::boxRowPadding);
+						label->setSelectable(true);
+						Ui::AddSkip(box->verticalLayout());
+					}
+				}));
+			}, &st::menuIconEdit);
 		}
 	}
 }
@@ -2973,6 +3572,9 @@ void AddSelectRestrictionAction(
 		not_null<Ui::PopupMenu*> menu,
 		not_null<HistoryItem*> item,
 		bool addIcon) {
+	if (Core::App().settings().bypassNoForwards()) {
+		return;
+	}
 	const auto peer = item->history()->peer;
 	if ((peer->allowsForwarding() && !item->forbidsForward())
 		|| item->isSponsored()) {
