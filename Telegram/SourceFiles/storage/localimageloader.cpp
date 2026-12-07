@@ -36,6 +36,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/image/image_prepare.h"
 #include "lang/lang_keys.h"
 #include "storage/file_download.h"
+#include "storage/image_metadata.h"
 #include "storage/storage_folder_archive.h"
 #include "storage/storage_media_prepare.h"
 #include "window/themes/window_theme_preview.h"
@@ -44,6 +45,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 
 #include <QtCore/QBuffer>
+#include <QtCore/QFile>
 #include <QtGui/QImageWriter>
 
 namespace {
@@ -183,6 +185,11 @@ struct PreparedFileThumbnail {
 		QImage &full,
 		const QByteArray &bytes,
 		const QByteArray &format) {
+	const auto maybeStrip = [](const QByteArray &data) {
+		return Core::App().settings().stripImageMetadata()
+			? Storage::StripImageMetadata(data, u"jpeg"_q)
+			: data;
+	};
 	if (!bytes.isEmpty()
 		&& (bytes.size()
 			<= full.width() * full.height() * kRecompressAfterBpp / 8)
@@ -190,10 +197,10 @@ struct PreparedFileThumbnail {
 		if (!Images::IsProgressiveJpeg(bytes)) {
 			if (const auto result = Images::MakeProgressiveJpeg(bytes)
 				; !result.isEmpty()) {
-				return result;
+				return maybeStrip(result);
 			}
 		} else {
-			return bytes;
+			return maybeStrip(bytes);
 		}
 	}
 
@@ -1177,6 +1184,43 @@ void FileLoadTask::process(ProcessArgs &&args) {
 
 	if (_type == SendMediaType::Photo && photoThumbs.empty()) {
 		_type = SendMediaType::File;
+	}
+
+	// Strip EXIF/metadata from image files sent "as a file". Photos go
+	// through ComputePhotoJpegBytes above; this covers the raw document path.
+	if (_type == SendMediaType::File
+		&& !isAnimation
+		&& !isSticker
+		&& Core::App().settings().stripImageMetadata()
+		&& filemime.startsWith(u"image/"_q)
+		&& !Core::IsMimeSticker(filemime)) {
+		auto format = QByteArray();
+		if (filemime == u"image/jpeg"_q || filemime == u"image/jpg"_q) {
+			format = u"jpeg"_q;
+		} else if (filemime == u"image/png"_q) {
+			format = u"png"_q;
+		}
+		constexpr auto kMaxStripBytes = 64 * 1024 * 1024;
+		if (!format.isEmpty()) {
+			auto raw = _content;
+			if (raw.isEmpty()
+				&& !_filepath.isEmpty()
+				&& filesize > 0
+				&& filesize <= kMaxStripBytes) {
+				auto file = QFile(_filepath);
+				if (file.open(QIODevice::ReadOnly)) {
+					raw = file.readAll();
+				}
+			}
+			if (!raw.isEmpty() && raw.size() <= kMaxStripBytes) {
+				const auto stripped = Storage::StripImageMetadata(raw, format);
+				if (!stripped.isEmpty() && stripped != raw) {
+					_content = stripped;
+					_filepath.clear();
+					filesize = stripped.size();
+				}
+			}
+		}
 	}
 
 	if (isVoice) {

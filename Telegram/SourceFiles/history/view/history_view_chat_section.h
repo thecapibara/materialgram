@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_view_top_toast.h"
 #include "data/data_messages.h"
 #include "data/data_report.h"
+#include "core/privacy_confirm.h"
 #include "ui/controls/swipe_handler_data.h"
 #include "base/timer.h"
 
@@ -573,8 +574,8 @@ private:
 	rpl::variable<bool> _botCommandStartExtraGuard = true;
 	rpl::variable<QString> _botKeyboardPlaceholder;
 	std::unique_ptr<ComposeControls> _composeControls;
-	std::unique_ptr<SuggestOptionsBar> _suggestOptions;
-	std::unique_ptr<ComposeSearch> _composeSearch;
+	Core::Privacy::SendConfirmation _sendConfirmation;
+	std::unique_ptr<SuggestOptionsBar> _suggestOptions;	std::unique_ptr<ComposeSearch> _composeSearch;
 	std::unique_ptr<HistoryView::BottomControls> _bottom;
 	std::unique_ptr<HistoryView::AboutView> _aboutView;
 	std::unique_ptr<EmptyPainter> _emptyPainter;

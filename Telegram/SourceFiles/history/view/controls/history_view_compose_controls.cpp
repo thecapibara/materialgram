@@ -4602,6 +4602,12 @@ void ComposeControls::initVoiceRecordBar() {
 			&& (_previewShown || _preview->draft().removed)
 			&& request->check(Command::ToggleWebPagePreview, 1)
 			&& request->handle([=] {
+				if (Core::App().settings().disableLinkPreviews()) {
+					Ui::Toast::Show(
+						_wrap.get(),
+						u"Link previews are disabled in Privacy settings."_q);
+					return true;
+				}
 				if (_previewShown) {
 					_preview->apply({ .removed = true });
 				} else {

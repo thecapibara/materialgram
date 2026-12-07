@@ -110,6 +110,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/player/media_player_instance.h"
 #include "api/api_who_reacted.h"
 #include "api/api_views.h"
+#include "api/api_gemini_context.h"
 #include "ui/accessible/ui_accessible_item.h"
 #include "lang/lang_keys.h"
 #include "data/components/factchecks.h"
@@ -3370,12 +3371,27 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			: (item ? item->originalText().text : QString());
 		const auto canSendReply = item ? CanSendReply(item) : false;
 
+		const auto selected = getSelectedItems();
+		auto selectionTextForAi = QString();
+		if (selected.size() > 1) {
+			auto ids = std::vector<FullMsgId>();
+			ids.reserve(selected.size());
+			for (const auto selectedItem : selected) {
+				ids.push_back(selectedItem->fullId());
+			}
+			selectionTextForAi = Api::Gemini::SelectedTranscript(
+				&_controller->session(),
+				ids);
+		}
+
 		HistoryView::AddGeminiActions(HistoryView::GeminiMenuArgs{
 			.menu = _menu.get(),
 			.controller = _controller,
 			.item = item,
 			.photo = photo,
 			.textForAi = textForAi,
+			.selectedCount = int(selected.size()),
+			.selectionText = selectionTextForAi,
 			.canSendReply = canSendReply,
 			.replyToMessage = [=](FullMsgId id) {
 				_widget->replyToMessage({ .messageId = id });

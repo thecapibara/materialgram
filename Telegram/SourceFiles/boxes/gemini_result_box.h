@@ -16,8 +16,12 @@ enum class GeminiActionType {
 	Summarize,
 	Translate,
 	Ocr,
+	OcrTranslate,
 	DescribeImage,
 	TranscribeAudio,
+	Theses,
+	TranscribeTheses,
+	Tldr,
 	ImproveText,
 	CustomQuery,
 };
@@ -29,6 +33,8 @@ struct GeminiResultBoxArgs {
 	QByteArray imageBytes;
 	QString imageMimeType;
 	QString targetLanguage;
+	QString sourceTitle;
+	std::optional<int> maxOutputTokens;
 	Fn<void(QString)> applyToDraft;
 };
 

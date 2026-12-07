@@ -63,6 +63,8 @@ struct GeminiMenuArgs {
 	HistoryItem *item = nullptr;
 	PhotoData *photo = nullptr;
 	QString textForAi;
+	int selectedCount = 0;
+	QString selectionText;
 	bool canSendReply = false;
 	Fn<void(FullMsgId)> replyToMessage;
 	Fn<void(QString)> insertText;

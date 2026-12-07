@@ -33,10 +33,18 @@ namespace {
 		return u"Gemini AI: Translation"_q;
 	case GeminiActionType::Ocr:
 		return u"Gemini AI: Extracted Text (OCR)"_q;
+	case GeminiActionType::OcrTranslate:
+		return u"Gemini AI: Translated Image Text"_q;
 	case GeminiActionType::DescribeImage:
 		return u"Gemini AI: Image Description"_q;
 	case GeminiActionType::TranscribeAudio:
 		return u"Gemini AI: Audio Transcription"_q;
+	case GeminiActionType::Theses:
+		return u"Gemini AI: Key Theses"_q;
+	case GeminiActionType::TranscribeTheses:
+		return u"Gemini AI: Voice Theses"_q;
+	case GeminiActionType::Tldr:
+		return u"Gemini AI: Link TL;DR"_q;
 	case GeminiActionType::ImproveText:
 		return u"Gemini AI: Improved Text"_q;
 	case GeminiActionType::CustomQuery:
@@ -53,10 +61,18 @@ namespace {
 		return u"Translation"_q;
 	case GeminiActionType::Ocr:
 		return u"Extracted Text"_q;
+	case GeminiActionType::OcrTranslate:
+		return u"Translated Text"_q;
 	case GeminiActionType::DescribeImage:
 		return u"Image Description"_q;
 	case GeminiActionType::TranscribeAudio:
 		return u"Audio Transcription"_q;
+	case GeminiActionType::Theses:
+		return u"Key Theses"_q;
+	case GeminiActionType::TranscribeTheses:
+		return u"Key Theses"_q;
+	case GeminiActionType::Tldr:
+		return u"TL;DR"_q;
 	case GeminiActionType::ImproveText:
 		return u"Improved Text"_q;
 	case GeminiActionType::CustomQuery:
@@ -99,10 +115,17 @@ void GeminiResultBox(not_null<GenericBox*> box, GeminiResultBoxArgs &&args) {
 		? u"Summarizing with Gemini AI, please wait..."_q
 		: (args.type == GeminiActionType::Ocr)
 		? u"Extracting text with Gemini AI, please wait..."_q
+		: (args.type == GeminiActionType::OcrTranslate)
+		? u"Translating image text with Gemini AI, please wait..."_q
 		: (args.type == GeminiActionType::DescribeImage)
 		? u"Analyzing image with Gemini AI, please wait..."_q
 		: (args.type == GeminiActionType::TranscribeAudio)
 		? u"Transcribing audio with Gemini AI, please wait..."_q
+		: (args.type == GeminiActionType::Theses
+			|| args.type == GeminiActionType::TranscribeTheses)
+		? u"Extracting theses with Gemini AI, please wait..."_q
+		: (args.type == GeminiActionType::Tldr)
+		? u"Summarizing the link with Gemini AI, please wait..."_q
 		: (args.type == GeminiActionType::ImproveText)
 		? u"Improving text with Gemini AI, please wait..."_q
 		: u"Generating with Gemini AI, please wait..."_q;
@@ -187,6 +210,17 @@ void GeminiResultBox(not_null<GenericBox*> box, GeminiResultBoxArgs &&args) {
 		requestOptions.imageBytes = args.imageBytes;
 		requestOptions.imageMimeType = args.imageMimeType;
 		break;
+	case GeminiActionType::OcrTranslate: {
+		const auto targetLang = args.targetLanguage.isEmpty()
+			? Api::Gemini::TargetLanguage()
+			: args.targetLanguage;
+		requestOptions.systemInstruction = Api::Gemini::OcrTranslatePrompt(
+			targetLang);
+		requestOptions.prompt = u"Extract the text and translate it."_q;
+		requestOptions.imageBytes = args.imageBytes;
+		requestOptions.imageMimeType = args.imageMimeType;
+		break;
+	}
 	case GeminiActionType::DescribeImage: {
 		const auto lang = args.targetLanguage.isEmpty()
 			? Api::Gemini::TargetLanguage()
@@ -203,6 +237,22 @@ void GeminiResultBox(not_null<GenericBox*> box, GeminiResultBoxArgs &&args) {
 		requestOptions.imageBytes = args.imageBytes;
 		requestOptions.imageMimeType = args.imageMimeType;
 		break;
+	case GeminiActionType::Theses:
+		requestOptions.systemInstruction = Api::Gemini::ThesesPrompt(args.inputText);
+		requestOptions.prompt = u"Extract the key theses as a bullet list."_q;
+		break;
+	case GeminiActionType::TranscribeTheses:
+		requestOptions.systemInstruction = Api::Gemini::TranscribeThesesPrompt();
+		requestOptions.prompt = u"Transcribe the audio and list its key theses."_q;
+		requestOptions.imageBytes = args.imageBytes;
+		requestOptions.imageMimeType = args.imageMimeType;
+		break;
+	case GeminiActionType::Tldr:
+		requestOptions.systemInstruction = Api::Gemini::TldrPrompt(
+			args.inputText,
+			args.sourceTitle);
+		requestOptions.prompt = u"Summarize this web page as a TL;DR."_q;
+		break;
 	case GeminiActionType::ImproveText:
 		requestOptions.systemInstruction = u"You are an expert editor. Improve the following text by fixing spelling, grammar, punctuation, and awkward phrasing in its original language. Preserve the original language, tone, and intended meaning. Output ONLY the improved text without quotation marks, introductions, or explanations."_q;
 		requestOptions.prompt = args.inputText;
@@ -215,6 +265,7 @@ void GeminiResultBox(not_null<GenericBox*> box, GeminiResultBoxArgs &&args) {
 	}
 
 	// Trigger async call
+	requestOptions.maxOutputTokens = args.maxOutputTokens;
 	requestOptions.streamCallback = crl::guard(box, [=](const QString &text) {
 		statusLabel->hide();
 		loadingWrap->hide(anim::type::instant);

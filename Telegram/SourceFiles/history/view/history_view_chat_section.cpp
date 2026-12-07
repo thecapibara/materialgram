@@ -2121,6 +2121,11 @@ void ChatWidget::sendingFilesConfirmed(
 	if (showSendingFilesError(*bundle)) {
 		return;
 	}
+	if (!_sendConfirmation.check(_history, crl::guard(this, [=] {
+		sendingFilesConfirmed(bundle, options);
+	}))) {
+		return;
+	}
 	const auto ephemeralReply = session().ephemeralMessages()
 		.isEphemeralBotReply(replyTo().messageId);
 	if (bundle->totalCount > 1 && ephemeralReply) {
@@ -2340,6 +2345,11 @@ void ChatWidget::send() {
 }
 
 void ChatWidget::sendVoice(const ComposeControls::VoiceToSend &data) {
+	if (!_sendConfirmation.check(_history, crl::guard(this, [=] {
+		sendVoice(data);
+	}))) {
+		return;
+	}
 	const auto withPaymentApproved = [=](int approved) {
 		auto copy = data;
 		copy.options.starsApproved = approved;
@@ -2367,6 +2377,11 @@ void ChatWidget::sendVoice(const ComposeControls::VoiceToSend &data) {
 }
 
 void ChatWidget::send(Api::SendOptions options) {
+	if (!_sendConfirmation.check(_history, crl::guard(this, [=] {
+		send(options);
+	}))) {
+		return;
+	}
 	if (const auto page = _composeControls->shownRichMessage()) {
 		sendRichDraft(page, options);
 		return;

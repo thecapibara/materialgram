@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/core_settings.h"
 
 #include <memory>
+#include <algorithm>
 #include <rpl/event_stream.h>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
@@ -194,7 +195,7 @@ void GenerateContent(
 	// Generation configuration
 	QJsonObject genConfig;
 	genConfig[u"temperature"_q] = options.temperature.value_or(Temperature());
-	genConfig[u"maxOutputTokens"_q] = 4096;
+	genConfig[u"maxOutputTokens"_q] = options.maxOutputTokens.value_or(4096);
 	root[u"generationConfig"_q] = genConfig;
 
 	// Safety settings
@@ -465,6 +466,85 @@ QString OcrPrompt() {
 QString DescribeImagePrompt(const QString &language) {
 	return u"Describe the content of the image clearly and concisely in %1. Focus on the main objects, people, or scene. Do not add any explanations or introductions. Output only the description."_q
 		.arg(language);
+}
+
+QString OcrTranslatePrompt(const QString &targetLanguage) {
+	return u"You are an OCR and translation assistant. First extract the exact text visible in the image, then translate it into %1. Preserve the original meaning and tone. Output only the translated text, without the original, introductions, labels, or comments."_q
+		.arg(targetLanguage);
+}
+
+QString ThesesPrompt(const QString &transcript) {
+	return u"Turn the following transcript into a concise bullet list of its key theses. Use the same language as the transcript. Output only the bullet list, one thesis per line, each line starting with \"- \". Do not add introductions, labels, or closing remarks. The transcript:\n\n%1"_q
+		.arg(transcript);
+}
+
+QString TranscribeThesesPrompt() {
+	return u"You are an accurate speech-to-text transcriber and summarizer. Transcribe the audio, then output ONLY a concise bullet list of the key theses, one per line, each line starting with \"- \". Use the language spoken in the audio. Do not include the full transcript, introductions, or closing remarks."_q;
+}
+
+QString TldrPrompt(
+		const QString &pageText,
+		const QString &title) {
+	const auto heading = title.trimmed().isEmpty()
+		? QString()
+		: u"Page title: %1\n\n"_q.arg(title.trimmed());
+	return u"Summarize the following web page as a short TL;DR. Give 3-6 concise bullet points covering the most important information. Use the language of the page. Output only the bullet points, one per line, each starting with \"- \". Do not add introductions or closing remarks.\n\n%1%2"_q
+		.arg(heading, pageText);
+}
+
+QString QuickRepliesPrompt(
+		const QString &context,
+		int count) {
+	return u"You are helping the user reply in a chat. Based on the conversation below, suggest %1 short, natural replies the user could send. Use the language of the conversation. Keep each reply under 120 characters, on its own line, without numbering, quotes, or bullet markers. Output only the replies, one per line. The conversation:\n\n%2"_q
+		.arg(QString::number(std::clamp(count, 2, 3)), context);
+}
+
+std::vector<QString> ParseQuickReplies(const QString &text) {
+	auto result = std::vector<QString>();
+	const auto lines = text.split('\n');
+	for (auto line : lines) {
+		auto cleaned = line.trimmed();
+		while (!cleaned.isEmpty()) {
+			const auto first = cleaned.front();
+			if (first == u'-' || first == u'*'
+				|| first == u'"' || first == u'\'') {
+				cleaned.remove(0, 1);
+				cleaned = cleaned.trimmed();
+			} else {
+				break;
+			}
+		}
+		// Strip a leading "1." / "2)" style marker.
+		const auto dot = cleaned.indexOf(u'.');
+		const auto paren = cleaned.indexOf(u')');
+		const auto marker = (dot > 0 && dot <= 2)
+			? dot
+			: (paren > 0 && paren <= 2)
+			? paren
+			: -1;
+		if (marker > 0) {
+			auto digits = true;
+			for (auto i = 0; i != marker; ++i) {
+				if (!cleaned[i].isDigit()) {
+					digits = false;
+					break;
+				}
+			}
+			if (digits) {
+				cleaned = cleaned.mid(marker + 1).trimmed();
+			}
+		}
+		if (cleaned.size() > 120) {
+			cleaned = cleaned.left(119) + u"\u2026"_q;
+		}
+		if (!cleaned.isEmpty()) {
+			result.push_back(cleaned);
+			if (int(result.size()) >= 3) {
+				break;
+			}
+		}
+	}
+	return result;
 }
 
 } // namespace Api::Gemini

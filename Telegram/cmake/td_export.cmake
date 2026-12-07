@@ -22,6 +22,8 @@ PRIVATE
     export/data/export_data_types.h
     export/output/export_output_abstract.cpp
     export/output/export_output_abstract.h
+    export/output/export_output_encrypted.cpp
+    export/output/export_output_encrypted.h
     export/output/export_output_file.cpp
     export/output/export_output_file.h
     export/output/export_output_html.cpp
@@ -42,6 +44,7 @@ PUBLIC
 
 target_link_libraries(td_export
 PUBLIC
+    desktop-app::external_openssl
     desktop-app::lib_base
     tdesktop::td_scheme
 )

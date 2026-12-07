@@ -4607,6 +4607,7 @@ void OverlayWidget::show(OpenRequest request) {
 void OverlayWidget::displayPhoto(
 		not_null<PhotoData*> photo,
 		anim::activation activation) {
+	_privacyRevealed = false;
 	if (photo->isNull()) {
 		displayDocument(nullptr, activation);
 		return;
@@ -4705,6 +4706,7 @@ void OverlayWidget::displayDocument(
 		anim::activation activation,
 		const Data::CloudTheme &cloud,
 		const StartStreaming &startStreaming) {
+	_privacyRevealed = false;
 	_fullScreenVideo = false;
 	_staticContent = QImage();
 	const auto documentChanged = (_document != doc);
@@ -6225,7 +6227,9 @@ void OverlayWidget::validatePhotoCurrentImage() {
 			});
 		}
 	}
-	validatePhotoImage(_photoMedia->image(Data::PhotoSize::Large), false);
+	validatePhotoImage(
+		_photoMedia->image(Data::PhotoSize::Large),
+		privacyBlurActive());
 	validatePhotoImage(_photoMedia->image(Data::PhotoSize::Thumbnail), true);
 	validatePhotoImage(_photoMedia->image(Data::PhotoSize::Small), true);
 	validatePhotoImage(_photoMedia->thumbnailInline(), true);
@@ -6249,6 +6253,27 @@ void OverlayWidget::validatePhotoCurrentImage() {
 			tryStartTextRecognition();
 		}
 	}
+}
+
+bool OverlayWidget::privacyBlurActive() const {
+	return Core::App().settings().blurMediaUntilHover()
+		&& !_privacyRevealed
+		&& !_stories;
+}
+
+void OverlayWidget::revealPrivacyBlur() {
+	if (!privacyBlurActive()) {
+		return;
+	}
+	_privacyRevealed = true;
+	_staticContent = QImage();
+	_blurred = false;
+	if (_photo) {
+		validatePhotoCurrentImage();
+	} else if (_document && _document->isImage()) {
+		redisplayContent();
+	}
+	_widget->update();
 }
 
 void OverlayWidget::tryStartTextRecognition() {
@@ -7282,6 +7307,7 @@ bool OverlayWidget::isSaveMsgShown() const {
 }
 
 void OverlayWidget::handleKeyPress(not_null<QKeyEvent*> e) {
+	revealPrivacyBlur();
 	if (_processingKeyPress) {
 		return;
 	}
@@ -7956,6 +7982,7 @@ void OverlayWidget::preloadData(int delta) {
 void OverlayWidget::handleMousePress(
 		QPoint position,
 		Qt::MouseButton button) {
+	revealPrivacyBlur();
 	updateOver(position);
 	if (_menu || !_receiveMouse) {
 		return;
@@ -8142,6 +8169,7 @@ bool OverlayWidget::copyRecognitionSelection() {
 }
 
 void OverlayWidget::handleMouseMove(QPoint position) {
+	revealPrivacyBlur();
 	if (_speedBoostFromMouse && !_speedBoostActive) {
 		if (_speedBoostHoldTimer.isActive()) {
 			_speedBoostDragAccum = position.x();

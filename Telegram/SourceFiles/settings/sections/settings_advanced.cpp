@@ -1415,6 +1415,80 @@ void BuildMaterialgramSection(SectionBuilder &builder) {
 		}, preserveDeleted->lifetime());
 	}
 
+	const auto addPrivacyToggle = [&](
+			const QString &id,
+			rpl::producer<QString> title,
+			bool current,
+			Fn<void(bool)> setter,
+			const QStringList &keywords) {
+		const auto button = builder.addButton({
+			.id = id,
+			.title = std::move(title),
+			.st = &st::settingsButtonNoIcon,
+			.toggled = rpl::single(current),
+			.keywords = keywords,
+		});
+		if (button) {
+			button->toggledValue(
+			) | rpl::filter([=](bool enabled) {
+				return (enabled != current);
+			}) | rpl::on_next([=](bool enabled) {
+				setter(enabled);
+				Core::App().saveSettingsDelayed();
+			}, button->lifetime());
+		}
+	};
+
+	builder.addDivider();
+	builder.addSkip();
+	builder.addSubsectionTitle({
+		.id = u"advanced/materialgram_privacy"_q,
+		.title = rpl::single(u"Privacy"_q),
+		.keywords = { u"privacy"_q, u"security"_q },
+	});
+
+	addPrivacyToggle(
+		u"advanced/materialgram_strip_metadata"_q,
+		rpl::single(u"Strip EXIF/metadata from photos and image files"_q),
+		settings->stripImageMetadata(),
+		[=](bool enabled) { settings->setStripImageMetadata(enabled); },
+		{ u"exif"_q, u"metadata"_q, u"gps"_q, u"privacy"_q });
+
+	addPrivacyToggle(
+		u"advanced/materialgram_blur_media"_q,
+		rpl::single(u"Blur media until hover (media viewer)"_q),
+		settings->blurMediaUntilHover(),
+		[=](bool enabled) { settings->setBlurMediaUntilHover(enabled); },
+		{ u"blur"_q, u"privacy"_q, u"media"_q, u"viewer"_q });
+
+	addPrivacyToggle(
+		u"advanced/materialgram_blur_chat_media"_q,
+		rpl::single(u"Blur photos and videos in chats"_q),
+		settings->blurChatMedia(),
+		[=](bool enabled) { settings->setBlurChatMedia(enabled); },
+		{ u"blur"_q, u"privacy"_q, u"chat"_q, u"thumbnail"_q });
+
+	addPrivacyToggle(
+		u"advanced/materialgram_disable_link_previews"_q,
+		rpl::single(u"Disable link previews"_q),
+		settings->disableLinkPreviews(),
+		[=](bool enabled) { settings->setDisableLinkPreviews(enabled); },
+		{ u"link"_q, u"preview"_q, u"privacy"_q, u"webpage"_q });
+
+	addPrivacyToggle(
+		u"advanced/materialgram_confirm_sends"_q,
+		rpl::single(u"Confirm sending to non-contacts and new chats"_q),
+		settings->confirmRiskySends(),
+		[=](bool enabled) { settings->setConfirmRiskySends(enabled); },
+		{ u"confirm"_q, u"send"_q, u"privacy"_q, u"contact"_q });
+
+	addPrivacyToggle(
+		u"advanced/materialgram_quick_replies"_q,
+		rpl::single(u"Show AI smart reply suggestions"_q),
+		settings->geminiQuickReplies(),
+		[=](bool enabled) { settings->setGeminiQuickReplies(enabled); },
+		{ u"gemini"_q, u"ai"_q, u"reply"_q, u"suggest"_q });
+
 	const auto registration = builder.addButton({
 		.id = u"advanced/materialgram_registration"_q,
 		.title = tr::lng_materialgram_info_registration(),

@@ -2755,6 +2755,12 @@ void HistoryWidget::setupShortcuts() {
 			&& (_previewDrawPreview || _preview->draft().removed)
 			&& request->check(Command::ToggleWebPagePreview, 1)
 			&& request->handle([=] {
+				if (Core::App().settings().disableLinkPreviews()) {
+					Ui::Toast::Show(
+						this,
+						u"Link previews are disabled in Privacy settings."_q);
+					return true;
+				}
 				if (_previewDrawPreview) {
 					_preview->apply({ .removed = true });
 				} else {
@@ -5910,6 +5916,11 @@ void HistoryWidget::sendVoice(const VoiceToSend &data) {
 	if (!canWriteMessage() || data.bytes.isEmpty() || !_history) {
 		return;
 	}
+	if (!_sendConfirmation.check(_history, crl::guard(this, [=] {
+		sendVoice(data);
+	}))) {
+		return;
+	}
 
 	const auto withPaymentApproved = [=](int approved) {
 		auto copy = data;
@@ -5940,7 +5951,13 @@ void HistoryWidget::send(Api::SendOptions options) {
 	} else if (_editMsgId) {
 		saveEditMessage({});
 		return;
-	} else if (const auto page = shownRichMessage()) {
+	}
+	if (!_sendConfirmation.check(_history, crl::guard(this, [=] {
+		send(options);
+	}))) {
+		return;
+	}
+	if (const auto page = shownRichMessage()) {
 		sendRichDraft(page, options);
 		return;
 	}
@@ -8138,6 +8155,12 @@ void HistoryWidget::sendingFilesConfirmed(
 		std::shared_ptr<Ui::PreparedBundle> bundle,
 		Api::SendOptions options) {
 	if (!_peer || showSendingFilesError(*bundle)) {
+		return;
+	}
+	if (_history
+		&& !_sendConfirmation.check(_history, crl::guard(this, [=] {
+			sendingFilesConfirmed(bundle, options);
+		}))) {
 		return;
 	}
 	const auto ephemeralReply = session().ephemeralMessages()

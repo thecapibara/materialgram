@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/labels.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/widgets/continuous_sliders.h"
+#include "ui/widgets/fields/password_input.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/slide_wrap.h"
@@ -30,6 +31,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "styles/style_export.h"
 #include "styles/style_layers.h"
+#include "styles/style_widgets.h"
 
 namespace Export {
 namespace View {
@@ -270,6 +272,21 @@ void SettingsWidget::setupOtherOptions(
 		tr::lng_export_option_other(tr::now),
 		Type::OtherData,
 		tr::lng_export_option_other_about(tr::now));
+
+	addHeader(container, u"Encryption"_q);
+	const auto passphrase = container->add(
+		object_ptr<Ui::PasswordInput>(
+			container,
+			st::defaultInputField,
+			rpl::single(u"Optional passphrase to encrypt the backup"_q),
+			readData().passphrase),
+		st::exportSettingPadding);
+	passphrase->changes(
+	) | rpl::on_next([=](const QString &text) {
+		changeData([&](Settings &data) {
+			data.passphrase = text;
+		});
+	}, passphrase->lifetime());
 }
 
 void SettingsWidget::setupPathAndFormat(

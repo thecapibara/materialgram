@@ -31,6 +31,7 @@ struct RequestOptions {
 	QString systemInstruction;
 	QString modelOverride;
 	std::optional<float64> temperature;
+	std::optional<int> maxOutputTokens;
 	QByteArray imageBytes;
 	QString imageMimeType;
 	bool useCustomSystemPrompt = false;
@@ -84,5 +85,17 @@ void FetchModels(
 	const QString &targetLanguage);
 [[nodiscard]] QString OcrPrompt();
 [[nodiscard]] QString DescribeImagePrompt(const QString &language);
+[[nodiscard]] QString OcrTranslatePrompt(const QString &targetLanguage);
+[[nodiscard]] QString ThesesPrompt(const QString &transcript);
+[[nodiscard]] QString TranscribeThesesPrompt();
+[[nodiscard]] QString TldrPrompt(
+	const QString &pageText,
+	const QString &title);
+[[nodiscard]] QString QuickRepliesPrompt(
+	const QString &context,
+	int count);
+
+// Turns a free-form model answer into up to three short reply suggestions.
+[[nodiscard]] std::vector<QString> ParseQuickReplies(const QString &text);
 
 } // namespace Api::Gemini

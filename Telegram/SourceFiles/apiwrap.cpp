@@ -2405,7 +2405,8 @@ mtpRequestId ApiWrap::savePreparedDraftToCloud(
 
 	auto flags = MTPmessages_SaveDraft::Flags(0);
 	const auto &textWithTags = draft.textWithTags;
-	if (draft.webpage.removed) {
+	if (draft.webpage.removed
+		|| Core::App().settings().disableLinkPreviews()) {
 		flags |= MTPmessages_SaveDraft::Flag::f_no_webpage;
 	} else if (!draft.webpage.url.isEmpty()) {
 		flags |= MTPmessages_SaveDraft::Flag::f_media;
@@ -4850,6 +4851,7 @@ void ApiWrap::sendMessage(
 			mediaFlags |= MTPmessages_SendMedia::Flag::f_reply_to;
 		}
 		const auto ignoreWebPage = message.webPage.removed
+			|| Core::App().settings().disableLinkPreviews()
 			|| (exactWebPage && !isLast);
 		const auto manualWebPage = exactWebPage
 			&& !ignoreWebPage

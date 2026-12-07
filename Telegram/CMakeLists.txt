@@ -152,6 +152,10 @@ PRIVATE
     api/api_compose_with_ai.h
     api/api_gemini.cpp
     api/api_gemini.h
+    api/api_gemini_context.cpp
+    api/api_gemini_context.h
+    api/api_url_text.cpp
+    api/api_url_text.h
     api/api_credits.cpp
     api/api_credits.h
     api/api_credits_history_entry.cpp
@@ -603,6 +607,8 @@ PRIVATE
     core/file_utilities.h
     core/launcher.cpp
     core/launcher.h
+    core/privacy_confirm.cpp
+    core/privacy_confirm.h
     core/local_url_handlers.cpp
     core/local_url_handlers.h
     core/phone_click_handler.cpp
@@ -1982,6 +1988,8 @@ PRIVATE
     storage/file_download_web.h
     storage/file_upload.cpp
     storage/file_upload.h
+    storage/image_metadata.cpp
+    storage/image_metadata.h
     storage/localimageloader.cpp
     storage/localimageloader.h
     storage/localstorage.cpp
