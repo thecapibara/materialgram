@@ -27,6 +27,7 @@ The source code is published under GPLv3 with OpenSSL exception, the license is 
 - Ability to copy the sticker set author's id and increment
 - Ability to mention multiple users at once with right click
 - Added admin menu and chat log buttons above the members list
+- Added media preload when scrolling chats
 - Copy usernames as @example if possible
 - Use photos from @gamee in profile photo list (experimental, optional)
 - Removed message bubble tails and reverted old paddings
@@ -47,6 +48,7 @@ The source code is published under GPLv3 with OpenSSL exception, the license is 
 - Improved voice messages bitrate (32 to 256)
 - Hide your phone number in profile and settings (except "My account" screen)
 - Hide phone number for non-contacts in top bar
+- Show mutual contacts
 - Show more recent stickers
 - Show online counter in large groups (experimental)
 - Show the approximate date of account creation (optional)
