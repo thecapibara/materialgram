@@ -35,8 +35,12 @@ jobs:
 
       - name: Pull Docker build environment
         run: |
-          docker pull ghcr.io/telegramdesktop/tdesktop/centos_env
-          docker tag ghcr.io/telegramdesktop/tdesktop/centos_env $IMAGE_TAG
+          # Pin the known-good centos_env digest: the newer :latest image
+          # (970a12ac...) is missing the CMake config for the bundled "ada"
+          # library, which breaks configure with find_package(ada).
+          IMAGE="ghcr.io/telegramdesktop/tdesktop/centos_env@sha256:a7e55491b360c48b7795730b23e792203656b1d22d365ad15b99d9acc952bdd1"
+          docker pull "$IMAGE"
+          docker tag "$IMAGE" $IMAGE_TAG
 
       - name: Build Materialgram
         run: |
