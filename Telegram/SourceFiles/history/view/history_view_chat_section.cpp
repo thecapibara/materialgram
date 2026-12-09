@@ -97,6 +97,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/components/sponsored_messages.h"
 #include "data/data_histories.h"
 #include "data/data_history_messages.h"
+#include "data/data_ai_compose_tones.h"
 #include "data/data_msg_id.h"
 #include "data/data_saved_messages.h"
 #include "data/data_saved_sublist.h"

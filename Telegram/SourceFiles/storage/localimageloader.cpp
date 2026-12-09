@@ -187,13 +187,13 @@ struct PreparedFileThumbnail {
 		const QByteArray &format) {
 	const auto maybeStrip = [](const QByteArray &data) {
 		return Core::App().settings().stripImageMetadata()
-			? Storage::StripImageMetadata(data, u"jpeg"_q)
+			? Storage::StripImageMetadata(data, "jpeg"_q)
 			: data;
 	};
 	if (!bytes.isEmpty()
 		&& (bytes.size()
 			<= full.width() * full.height() * kRecompressAfterBpp / 8)
-		&& (format == u"jpeg"_q)) {
+		&& (format == "jpeg"_q)) {
 		if (!Images::IsProgressiveJpeg(bytes)) {
 			if (const auto result = Images::MakeProgressiveJpeg(bytes)
 				; !result.isEmpty()) {
@@ -1196,9 +1196,9 @@ void FileLoadTask::process(ProcessArgs &&args) {
 		&& !Core::IsMimeSticker(filemime)) {
 		auto format = QByteArray();
 		if (filemime == u"image/jpeg"_q || filemime == u"image/jpg"_q) {
-			format = u"jpeg"_q;
+			format = "jpeg"_q;
 		} else if (filemime == u"image/png"_q) {
-			format = u"png"_q;
+			format = "png"_q;
 		}
 		constexpr auto kMaxStripBytes = 64 * 1024 * 1024;
 		if (!format.isEmpty()) {

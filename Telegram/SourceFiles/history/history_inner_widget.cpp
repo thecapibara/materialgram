@@ -3376,8 +3376,8 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 		if (selected.size() > 1) {
 			auto ids = std::vector<FullMsgId>();
 			ids.reserve(selected.size());
-			for (const auto selectedItem : selected) {
-				ids.push_back(selectedItem->fullId());
+			for (const auto &selectedItem : selected) {
+				ids.push_back(selectedItem);
 			}
 			selectionTextForAi = Api::Gemini::SelectedTranscript(
 				&_controller->session(),

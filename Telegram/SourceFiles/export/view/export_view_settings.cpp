@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/scroll_area.h"
 #include "ui/widgets/continuous_sliders.h"
 #include "ui/widgets/fields/password_input.h"
+#include "ui/qt_object_factory.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/slide_wrap.h"
@@ -274,13 +275,22 @@ void SettingsWidget::setupOtherOptions(
 		tr::lng_export_option_other_about(tr::now));
 
 	addHeader(container, u"Encryption"_q);
-	const auto passphrase = container->add(
-		object_ptr<Ui::PasswordInput>(
-			container,
-			st::defaultInputField,
-			rpl::single(u"Optional passphrase to encrypt the backup"_q),
-			readData().passphrase),
-		st::exportSettingPadding);
+	auto passphraseWrap = object_ptr<Ui::RpWidget>(container);
+	passphraseWrap->resize(
+		passphraseWrap->width(),
+		st::defaultInputField.heightMin);
+	const auto passphrase = Ui::CreateChild<Ui::PasswordInput>(
+		passphraseWrap.data(),
+		st::defaultInputField,
+		rpl::single(u"Optional passphrase to encrypt the backup"_q),
+		readData().passphrase);
+	passphraseWrap->widthValue(
+	) | rpl::on_next([=](int width) {
+		passphrase->moveToLeft(
+			(width - passphrase->width()) / 2,
+			0);
+	}, passphraseWrap->lifetime());
+	container->add(std::move(passphraseWrap), st::exportSettingPadding);
 	passphrase->changes(
 	) | rpl::on_next([=](const QString &text) {
 		changeData([&](Settings &data) {

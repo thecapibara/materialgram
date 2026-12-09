@@ -134,9 +134,9 @@ QByteArray StripImageMetadata(
 	if (bytes.isEmpty()) {
 		return bytes;
 	}
-	if ((format == u"jpeg"_q) || (format == u"jpg"_q)) {
+	if ((format == "jpeg"_q) || (format == "jpg"_q)) {
 		return IsJpeg(bytes) ? StripJpeg(bytes) : bytes;
-	} else if (format == u"png"_q) {
+	} else if (format == "png"_q) {
 		return IsPng(bytes) ? StripPng(bytes) : bytes;
 	}
 	return bytes;

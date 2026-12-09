@@ -60,7 +60,7 @@ QString RecentTranscript(
 	}
 
 	std::sort(items.begin(), items.end(), [](not_null<HistoryItem*> a, not_null<HistoryItem*> b) {
-		return a->id().bare < b->id().bare;
+		return a->id.bare < b->id.bare;
 	});
 	if (int(items.size()) > maxItems) {
 		items.erase(items.begin(), items.end() - maxItems);
@@ -98,7 +98,7 @@ QString SelectedTranscript(
 	}
 
 	std::sort(items.begin(), items.end(), [](not_null<HistoryItem*> a, not_null<HistoryItem*> b) {
-		return a->id().bare < b->id().bare;
+		return a->id.bare < b->id.bare;
 	});
 
 	auto lines = QStringList();

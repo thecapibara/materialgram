@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/choose_language_box.h"
 #include "spellcheck/spellcheck_types.h"
 #include "ui/boxes/confirm_box.h"
+#include "ui/toast/toast.h"
 #include "boxes/delete_messages_box.h"
 #include "boxes/send_credits_box.h"
 #include "boxes/send_gif_with_caption_box.h"
